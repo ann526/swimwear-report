@@ -86,8 +86,37 @@ def _texts():
         yield open(f, errors='ignore').read()
 
 
+def _shopifyql_via_graphql():
+    """run-analytics-query 不能用時的備援:graphql_query 的 shopifyqlQuery(query:$q)。
+    結果裡沒有查詢字串,所以從同一份對話紀錄的 tool_use 輸入(variables.q)配對 tool_use_id。"""
+    out = {}
+    for f in sorted(glob.glob(os.path.expanduser('~/.claude/projects/*/*.jsonl')), key=os.path.getmtime):
+        asked = {}
+        for line in open(f, errors='ignore'):
+            try: e = json.loads(line)
+            except Exception: continue
+            c = e.get('message', {}).get('content')
+            if not isinstance(c, list): continue
+            for b in c:
+                if b.get('type') == 'tool_use' and 'shopifyqlQuery' in str((b.get('input') or {}).get('query', '')):
+                    q = ((b.get('input') or {}).get('variables') or {}).get('q')
+                    if q: asked[b.get('id')] = q
+                elif b.get('type') == 'tool_result' and b.get('tool_use_id') in asked:
+                    cc = b.get('content')
+                    txt = cc if isinstance(cc, str) else ''.join(x.get('text', '') for x in cc if isinstance(x, dict))
+                    m = re.search(r'(/\S+?/tool-results/\S+?\.txt)', txt)   # 結果太大時只留存檔路徑
+                    if m and os.path.exists(m.group(1)) and not txt.lstrip().startswith('{"data"'):
+                        txt = open(m.group(1), errors='ignore').read()
+                    try: td = json.loads(txt)['data']['shopifyqlQuery']['tableData']
+                    except Exception: continue
+                    cols = [x['name'] for x in td['columns']]
+                    out[asked[b['tool_use_id']]] = [[r.get(k) for k in cols] for r in td['rows']]
+    return out
+
+
 def load_results():
     ql, gql = {}, []
+    ql.update(_shopifyql_via_graphql())
     for t in _texts():
         try: d = json.loads(t)
         except Exception: continue
