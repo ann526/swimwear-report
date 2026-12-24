@@ -315,7 +315,13 @@ def build(cut):
             t2.append([int(key[0]), key[1], key[2], "'" + sz if sz.isdigit() else sz, sv, n, round(rate, 4), stt, round(iv, 3) if iv is not None else ''])
     # tab 3: 預購訂單(最近一次 orders 查詢結果)
     pre_items = CFG.get('preorder', [])
-    orders = next((g['orders']['nodes'] for g in reversed(gql) if 'orders' in g and g['orders'].get('nodes') and 'lineItems' in g['orders']['nodes'][0]), [])
+    # 合併所有 orders 分頁結果(依訂單編號去重,較新的查詢結果覆蓋舊的,取消狀態才會是最新)
+    _om = {}
+    for g in gql:
+        if 'orders' in g and g['orders'].get('nodes') and 'lineItems' in g['orders']['nodes'][0]:
+            for n in g['orders']['nodes']:
+                _om[n['name']] = n
+    orders = list(_om.values())
     t3 = [['品項', '上市日', '預購訂單數', '取消訂單數', '取消率(訂單)', '訂購件數', '取消件數', '取消率(件數)']]
     for p in pre_items:
         o = oc = u = uc = 0
